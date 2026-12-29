@@ -222,7 +222,10 @@ class OCR_Model extends Core_Model_Abstract
      */
     function getDollars()
     {
-        return $this->getPattern('\d+\.\d{2}');
+        $dollars = $this->getPattern('(?<!\d)(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}');
+
+        // Keep amounts numeric for comparison and sorting in the transaction form.
+        return $dollars === false ? false : str_replace(',', '', $dollars);
     }
 
     /**
