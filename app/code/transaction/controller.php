@@ -158,8 +158,6 @@ class Transaction_Controller extends Core_Controller_Abstract
                     }
                 }
 
-                $account_options = Account_Model::getGroupedAccounts();
-
                 // OCR if applicable
                 $image = empty($body_data['image']) ? false : $body_data['image'];
                 $file = empty($body_data['file']) ? false : $body_data['file'];
@@ -278,7 +276,7 @@ class Transaction_Controller extends Core_Controller_Abstract
 						// 0 - group => Bank Account
 						// 1 - group => Credit Card
 						// 2 - group => Other
-                        foreach($account_options[2]['options'] as $option)
+                        foreach($transaction_model->getGroupedAccounts()[2]['options'] as $option)
                         {
 							$exact_matches = 0;
 							$lower_title = strtolower($option['title']);

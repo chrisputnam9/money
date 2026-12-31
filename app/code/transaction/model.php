@@ -14,6 +14,7 @@ class Transaction_Model extends Core_Model_Dbo
     protected $_category = null;
     protected $_listing = null;
     protected $_all_flat = null;
+    protected $_grouped_accounts = null;
 
     public function __construct ()
     {
@@ -229,12 +230,23 @@ SQL;
         return $this->_all_flat;
     }
 
+    // Share the account list between OCR matching and the form fields.
+    public function getGroupedAccounts()
+    {
+        if (is_null($this->_grouped_accounts))
+        {
+            $this->_grouped_accounts = Account_Model::getGroupedAccounts();
+        }
+
+        return $this->_grouped_accounts;
+    }
+
     // Get options for linked tables
     public function getOptions($data, $sort_callbacks=[])
     {
         $request = self::getRequest();
 
-        $account_options = Account_Model::getGroupedAccounts();
+        $account_options = $this->getGroupedAccounts();
 
 		$account_to_options = $account_options;
 		if (isset($sort_callbacks['account_to'])) {
