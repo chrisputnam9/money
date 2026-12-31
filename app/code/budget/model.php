@@ -108,7 +108,6 @@ class Budget_Model extends Core_Model_Dbo
                     'annual_limit' => 0,
                     'spending' => $spending[$period],
                     'remaining' => 0,
-                    'remaining_percentage' => 0,
                     'year_spending' => $spending['year'],
                     'year_to_month_spending' => $spending['year_to_month'],
                     'month_spending' => $spending['month'],
@@ -183,8 +182,11 @@ class Budget_Model extends Core_Model_Dbo
         protected function finalizeBudgeted($budgeted)
         {
             $budgeted['remaining'] = ($budgeted['limit'] - $budgeted['spending']);
-            if ($budgeted['limit'] > 0)
-                $budgeted['remaining_percentage'] = round(($budgeted['remaining'] / $budgeted['limit']) * 100);
+
+            // A reimbursement can leave money available even when the rollover limit is negative.
+            $limit = abs($budgeted['limit']);
+            $percentage = $limit ? round(($budgeted['remaining'] / $limit) * 100) : 0;
+            $budgeted['remaining_percentage'] = min(100, max(0, $percentage));
 
             $budgeted['status'] = 'success';
             if ($budgeted['remaining_percentage'] < 50)
