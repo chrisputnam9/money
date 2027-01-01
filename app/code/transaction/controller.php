@@ -248,7 +248,7 @@ class Transaction_Controller extends Core_Controller_Abstract
                     // Use first valid account found (if any)
                     if (empty($body_data['account_from']))
                     {
-                        $account_numbers = $ocr->getPattern('[^/\d](\d{4})($|\D)', 1);
+                        $account_numbers = $ocr->getPattern('(?<![/\d])(\d{4})(?!\d)', 1);
                         if (!empty($account_numbers))
                         {
                             $account_map = Account_Model::getNumberMap();
