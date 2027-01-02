@@ -24,7 +24,9 @@ class Core_Model_Response extends Core_Model_Abstract
         '200' => '200 OK',
         '301' => 'Moved Permanently',
         '302' => 'Found',
+        '403' => '403 Forbidden',
         '404' => '404 Not Found',
+        '405' => '405 Method Not Allowed',
     );
 
     /**
@@ -153,6 +155,10 @@ class Core_Model_Response extends Core_Model_Abstract
         $view_class = "MCPI\\" . ucwords(strtolower($this->format)) . "_View";
         if (class_exists($view_class))
         {
+            if (is_array($this->body_data) && !isset($this->body_data['csrf_token']) && class_exists(__NAMESPACE__ . '\\Login_Helper'))
+            {
+                $this->body_data['csrf_token'] = Login_Helper::getCsrfToken();
+            }
             $view = new $view_class(array(
                 'title' => $this->title,
                 'sentry_script_js' => SENTRY_SCRIPT_JS,

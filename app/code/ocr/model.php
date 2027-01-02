@@ -162,7 +162,7 @@ class OCR_Model extends Core_Model_Abstract
 			 */
 
             // Run OCR
-            $command = 'tesseract "' . $image . '" stdout 2>&1';
+            $command = 'tesseract ' . escapeshellarg($image) . ' stdout 2>&1';
             exec($command, $output, $return);
             if ($return != 0)
             {

@@ -11,14 +11,103 @@ class Login_Helper extends Core_Helper_Abstract
     protected static $user_session_file =  SESSION_FILE;
 
     /**
+     * Generate a cryptographically secure session token.
+     */
+    public static function generateToken()
+    {
+        return bin2hex(random_bytes(32));
+    }
+
+    /**
+     * Hash a raw session token for server-side storage.
+     */
+    public static function hashToken($token)
+    {
+        return hash('sha256', (string) $token);
+    }
+
+    /**
+     * Find the stored session key matching a raw cookie token using constant-time comparison.
+     */
+    public static function findSessionKey($sessions, $raw_token)
+    {
+        if (!is_array($sessions) || !is_string($raw_token) || $raw_token === '')
+        {
+            return null;
+        }
+        $hashed = self::hashToken($raw_token);
+        foreach ($sessions as $stored_key => $expire)
+        {
+            if (is_string($stored_key) && hash_equals($stored_key, $hashed))
+            {
+                return $stored_key;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Derive a per-session CSRF token from the active session token.
+     */
+    public static function getCsrfToken()
+    {
+        $token = '';
+        if (!empty($_COOKIE['money_token']) && is_string($_COOKIE['money_token']))
+        {
+            $token = $_COOKIE['money_token'];
+        }
+        elseif (is_array(self::$user_session_data) && !empty(self::$user_session_data['login_token']))
+        {
+            $token = (string) self::$user_session_data['login_token'];
+        }
+        if ($token === '')
+        {
+            return '';
+        }
+        return hash_hmac('sha256', 'money-csrf-v1', $token);
+    }
+
+    /**
+     * Verify a submitted CSRF token against the active session.
+     */
+    public static function verifyCsrfToken($submitted_token)
+    {
+        $expected = self::getCsrfToken();
+        if ($expected === '' || !is_string($submitted_token) || $submitted_token === '')
+        {
+            return false;
+        }
+        return hash_equals($expected, $submitted_token);
+    }
+
+    /**
+     * Build secure cookie options.
+     */
+    public static function cookieOptions($expires)
+    {
+        return [
+            'expires' => (int) $expires,
+            'path' => '/',
+            'domain' => defined('COOKIE_DOMAIN') ? COOKIE_DOMAIN : '',
+            'secure' => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ];
+    }
+
+    /**
      * Try to login with given username/password
      */
     public static function login($username, $password, $hash='hash', $remember=false)
     {
+        if (!is_string($username) || !is_string($password) || $username === '' || $password === '')
+        {
+            return false;
+        }
         require_once DIR_CONFIG . 'users.php';
         foreach ($_USERS as $id => $user)
         {
-            if ($username == $user['name'])
+            if ($username === $user['name'])
             {
                 if (self::verify($password, $user[$hash]))
                 {
@@ -47,9 +136,10 @@ class Login_Helper extends Core_Helper_Abstract
     {
         $session_data = self::getUserSessionData();
         $token = $session_data['login_token'];
-        if (isset($session_data['sessions'][$token]))
+        $session_key = self::findSessionKey($session_data['sessions'], $token);
+        if (!is_null($session_key))
         {
-            $expire = $session_data['sessions'][$token];
+            $expire = $session_data['sessions'][$session_key];
             /*
                 4 Days:
                 4 * 24 * 60 * 60 = 345600
@@ -57,7 +147,7 @@ class Login_Helper extends Core_Helper_Abstract
             if ($expire - time() < 345600) // If expiring in less than 4 days, extend
             {
                 // Remove current token and generate fresh one
-                self::saveUserSession($session_data['username'], $session_data, true, $token);
+                self::saveUserSession($session_data['username'], $session_data, true, $session_key);
             }
         }
     }
@@ -71,12 +161,17 @@ class Login_Helper extends Core_Helper_Abstract
         $username = $session_data['username'];
         $token = $session_data['login_token'];
 
-        setcookie('money_token', "", 1, '/', COOKIE_DOMAIN, true);
-        setcookie('money_username', "", 1, '/', COOKIE_DOMAIN, true);
-        setcookie('money_remember', "", 1, '/', COOKIE_DOMAIN, true);
+        $expired = self::cookieOptions(1);
+        setcookie('money_token', "", $expired);
+        setcookie('money_username', "", $expired);
+        setcookie('money_remember', "", $expired);
 
         $all_sessions = self::getAllSessionData();
-        unset($all_sessions[$username][$token]);
+        $session_key = isset($all_sessions[$username]) ? self::findSessionKey($all_sessions[$username], $token) : null;
+        if (!is_null($session_key))
+        {
+            unset($all_sessions[$username][$session_key]);
+        }
         self::saveAllSessionData($all_sessions);
     }
 
@@ -89,9 +184,10 @@ class Login_Helper extends Core_Helper_Abstract
         $session_data = self::getUserSessionData();
 
         $token = $session_data['login_token'];
-        if (isset($session_data['sessions'][$token]))
+        $session_key = self::findSessionKey($session_data['sessions'], $token);
+        if (!is_null($session_key))
         {
-            $expire = $session_data['sessions'][$token];
+            $expire = $session_data['sessions'][$session_key];
             if ($expire > time())
             {
                 if ($privilege == "*")
@@ -139,7 +235,7 @@ class Login_Helper extends Core_Helper_Abstract
     {
         $all_sessions_json = json_encode($all_sessions, JSON_PRETTY_PRINT);
 
-        $success = file_put_contents(self::$user_session_file, $all_sessions_json);
+        $success = file_put_contents(self::$user_session_file, $all_sessions_json, LOCK_EX);
         if (!$success)
         {
             throw new \Exception("Failed to save updated session data to '".self::$user_session_file."'");
@@ -214,10 +310,8 @@ class Login_Helper extends Core_Helper_Abstract
 
             if ($save_fresh_token)
             {
-                // Random 10-digit int
-                $random_int = mt_rand(1000000000, 9999999999);
-                $new_login_token = password_hash($username . $now . $random_int, PASSWORD_DEFAULT);
-                $user_sessions[$new_login_token] = $expire;
+                $new_login_token = self::generateToken();
+                $user_sessions[self::hashToken($new_login_token)] = $expire;
             }
 
             if ($remove_token !== false and isset($user_sessions[$remove_token]))
@@ -225,21 +319,30 @@ class Login_Helper extends Core_Helper_Abstract
                 unset($user_sessions[$remove_token]);
             }
 
-            self::$user_session_data = $user_sessions;
+            self::$user_session_data = [
+                'username' => $username,
+                'login_token' => isset($new_login_token) ? $new_login_token : $user_session_data['login_token'],
+                'remember' => (bool) $remember,
+                'sessions' => $user_sessions,
+            ];
 
-            // Store login token in json
+            // Store hashed login token in json
             $all_sessions = self::getAllSessionData();
             $all_sessions[$username] = $user_sessions;
             self::saveAllSessionData($all_sessions);
 
         }
-        
+
         // Set Cookies
-        setcookie('money_token', $new_login_token, $cookie_expire, '/', COOKIE_DOMAIN, true);
-        setcookie('money_username', $username, $cookie_expire, '/', COOKIE_DOMAIN, true);
+        $cookie_opts = self::cookieOptions($cookie_expire);
+        if (isset($new_login_token))
+        {
+            setcookie('money_token', $new_login_token, $cookie_opts);
+        }
+        setcookie('money_username', $username, $cookie_opts);
         if ($remember)
         {
-            setcookie('money_remember', '1', $cookie_expire, '/', COOKIE_DOMAIN, true);
+            setcookie('money_remember', '1', $cookie_opts);
         }
 
     }
@@ -264,7 +367,7 @@ class Login_Helper extends Core_Helper_Abstract
         require_once DIR_CONFIG . 'users.php';
         foreach ($_USERS as $id => $user)
         {
-            if ($username == $user['name'])
+            if (is_string($username) && $username === $user['name'])
             {
                 $api_key = $user['api_key'];
             }

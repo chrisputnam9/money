@@ -2,8 +2,16 @@
 namespace MCPI;
 
 // Run with php tests/transaction_accounts.php. No database or OCR service needed.
-const DIR_UPLOAD = '';
-const DIR_TMP = '';
+$test_tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'money_txn_acct_test_' . getmypid();
+mkdir($test_tmp . DIRECTORY_SEPARATOR . 'file', 0700, true);
+file_put_contents($test_tmp . DIRECTORY_SEPARATOR . 'file' . DIRECTORY_SEPARATOR . 'receipt.txt', "Zebra\n");
+register_shutdown_function(function () use ($test_tmp) {
+    @unlink($test_tmp . DIRECTORY_SEPARATOR . 'file' . DIRECTORY_SEPARATOR . 'receipt.txt');
+    @rmdir($test_tmp . DIRECTORY_SEPARATOR . 'file');
+    @rmdir($test_tmp);
+});
+define('MCPI\DIR_UPLOAD', $test_tmp . DIRECTORY_SEPARATOR);
+define('MCPI\DIR_TMP', $test_tmp . DIRECTORY_SEPARATOR);
 const DS = DIRECTORY_SEPARATOR;
 const EOL = PHP_EOL;
 
