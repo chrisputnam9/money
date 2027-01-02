@@ -60,7 +60,11 @@
                     {{/is_repeat_child}}
 
                     <span title="Edit"><a href='/transaction/form?id={{id}}' class='btn btn-sm btn-primary'><span class="glyphicon glyphicon-pencil"></span></a></span>
-                    <span title="Delete"><a href='/transaction/delete?id={{id}}' class='btn btn-sm btn-danger' data-confirm="Are you sure you want to delete this item? {{#is_repeat_parent}}All recurrances will be deleted as well.{{/is_repeat_parent}}{{#is_repeat_child}}This recurrance may be re-created automatically based on the master transaction.{{/is_repeat_child}}"><span class="glyphicon glyphicon-trash"></span></a></span>
+                    <form action="/transaction/delete" method="post" style="display:inline">
+                        <input type="hidden" name="csrf_token" value="{{csrf_token}}"/>
+                        <input type="hidden" name="id" value="{{id}}"/>
+                        <span title="Delete"><button type="submit" class='btn btn-sm btn-danger' data-confirm="Are you sure you want to delete this item? {{#is_repeat_parent}}All recurrances will be deleted as well.{{/is_repeat_parent}}{{#is_repeat_child}}This recurrance may be re-created automatically based on the master transaction.{{/is_repeat_child}}"><span class="glyphicon glyphicon-trash"></span></button></span>
+                    </form>
 
                     <span class='glyphicon glyphicon-{{entry_icon}} label-icon' title='{{entry_type}}'></span>
                 </div>

@@ -4,6 +4,7 @@
         <p class='alert bg-danger'>{{error}}</p>
     {{/error}}
     <form action="/transaction/text" method="post">
+        <input type="hidden" name="csrf_token" value="{{csrf_token}}"/>
         <div class="form-group">
             <textarea class="form-control" name="transaction-text-entry" id="transaction-text-entry" placeholder="Paste text here" rows="5"></textarea>
         </div>

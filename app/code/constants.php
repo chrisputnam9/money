@@ -12,4 +12,6 @@ define( 'DIR_TEMPLATES', DIR_ROOT . 'templates' . DS );
 define( 'DIR_TMP', DIR_ROOT . 'tmp' . DS );
 
 define( 'DIR_PUBLIC', DIR_ROOT . 'public' . DS );
-define( 'DIR_UPLOAD', DIR_PUBLIC . 'upload' . DS );
+if (!defined('DIR_UPLOAD')) {
+    define( 'DIR_UPLOAD', DIR_ROOT . 'var' . DS . 'upload' . DS );
+}

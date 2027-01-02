@@ -12,6 +12,185 @@ class Transaction_Controller extends Core_Controller_Abstract
     const DIR_UPLOAD = DIR_UPLOAD . 'transaction' . DS;
     const DIR_FILE = DIR_TMP . 'file' . DS;
 
+    const ALLOWED_FORM_FIELDS = [
+        'id',
+        'account_to',
+        'account_from',
+        'account_to_other',
+        'account_from_other',
+        'amount',
+        'amount_other',
+        'category',
+        'date_occurred',
+        'classification',
+        'notes',
+        'image',
+        'file',
+        'app_window',
+        'ignore_duplicates',
+    ];
+
+    const ALLOWED_SAVE_COLUMNS = [
+        'id',
+        'account_to',
+        'account_from',
+        'amount',
+        'category',
+        'date_occurred',
+        'classification',
+        'notes',
+        'image',
+        'file',
+    ];
+
+    /**
+     * Validate a plain filename (no directory separators, no traversal, allowed extension).
+     */
+    public static function sanitizeFilename($filename, $allowed_extensions = ['txt', 'png', 'jpg', 'jpeg', 'gif'])
+    {
+        if (!is_string($filename) || $filename === '' || strpos($filename, "\0") !== false)
+        {
+            return false;
+        }
+        if (basename($filename) !== $filename)
+        {
+            return false;
+        }
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]*$/', $filename))
+        {
+            return false;
+        }
+        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        if (!in_array($ext, $allowed_extensions, true))
+        {
+            return false;
+        }
+        return $filename;
+    }
+
+    /**
+     * Resolve a filename strictly within a base directory using realpath() confinement.
+     */
+    public static function resolveSafePath($filename, $base_dir, $allowed_extensions = ['txt', 'png', 'jpg', 'jpeg', 'gif'])
+    {
+        $clean = self::sanitizeFilename($filename, $allowed_extensions);
+        if ($clean === false)
+        {
+            return false;
+        }
+        $real_base = realpath($base_dir);
+        if ($real_base === false || !is_dir($real_base))
+        {
+            return false;
+        }
+        $candidate = $real_base . DIRECTORY_SEPARATOR . $clean;
+        $real_path = realpath($candidate);
+        if ($real_path === false || !is_file($real_path))
+        {
+            return false;
+        }
+        $prefix = rtrim($real_base, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if (strpos($real_path, $prefix) !== 0)
+        {
+            return false;
+        }
+        return $real_path;
+    }
+
+    /**
+     * Filter untrusted GET/POST data to explicitly allowlisted form fields.
+     */
+    public static function filterFormInput($source)
+    {
+        if (!is_array($source))
+        {
+            return [];
+        }
+        $filtered = [];
+        foreach (self::ALLOWED_FORM_FIELDS as $field)
+        {
+            if (!array_key_exists($field, $source))
+            {
+                continue;
+            }
+            $value = $source[$field];
+            if (!is_scalar($value) && !is_null($value))
+            {
+                continue;
+            }
+            if ($field === 'image')
+            {
+                $clean = self::sanitizeFilename((string) $value, ['png', 'jpg', 'jpeg', 'gif']);
+                $filtered[$field] = $clean === false ? '' : $clean;
+            }
+            elseif ($field === 'file')
+            {
+                $clean = self::sanitizeFilename((string) $value, ['txt']);
+                $filtered[$field] = $clean === false ? '' : $clean;
+            }
+            else
+            {
+                $filtered[$field] = $value;
+            }
+        }
+        return $filtered;
+    }
+
+    /**
+     * Filter a transaction payload strictly to writable database columns.
+     */
+    public static function filterSaveData($data)
+    {
+        if (!is_array($data))
+        {
+            return [];
+        }
+        $filtered = [];
+        foreach (self::ALLOWED_SAVE_COLUMNS as $column)
+        {
+            if (!array_key_exists($column, $data))
+            {
+                continue;
+            }
+            $value = $data[$column];
+            if (!is_scalar($value) && !is_null($value))
+            {
+                continue;
+            }
+            if ($column === 'image')
+            {
+                $clean = self::sanitizeFilename((string) $value, ['png', 'jpg', 'jpeg', 'gif']);
+                $filtered[$column] = $clean === false ? '' : $clean;
+            }
+            elseif ($column === 'file')
+            {
+                $clean = self::sanitizeFilename((string) $value, ['txt']);
+                $filtered[$column] = $clean === false ? '' : $clean;
+            }
+            else
+            {
+                $filtered[$column] = $value;
+            }
+        }
+        return $filtered;
+    }
+
+    /**
+     * Verify CSRF token on cookie-authenticated POST requests.
+     */
+    protected static function requireCsrf($request, $response)
+    {
+        if ($request->api_request)
+        {
+            return;
+        }
+        $token = isset($_POST['csrf_token']) ? $_POST['csrf_token'] : null;
+        if (!Login_Helper::verifyCsrfToken($token))
+        {
+            $response->fail('Invalid or missing CSRF token.', '403');
+        }
+    }
+
     static public function route()
     {
         $request = self::getRequest();
@@ -59,11 +238,35 @@ class Transaction_Controller extends Core_Controller_Abstract
                 ];
             }
 
+            // Authenticated Image View
+            if ($request->index(1, 'image-view'))
+            {
+                $filename = $request->get('file') ?: $request->get('image');
+                $resolved = self::resolveSafePath($filename, self::DIR_UPLOAD, ['png', 'jpg', 'jpeg', 'gif']);
+                if ($resolved === false)
+                {
+                    $response->fail('Image not found.', '404');
+                }
+                $mime = function_exists('mime_content_type') ? mime_content_type($resolved) : 'image/png';
+                $allowed_mimes = ['image/png', 'image/jpeg', 'image/gif'];
+                if (!in_array($mime, $allowed_mimes, true))
+                {
+                    $response->fail('Unsupported image type.', '404');
+                }
+                header('Content-Type: ' . $mime);
+                header('X-Content-Type-Options: nosniff');
+                header('Cache-Control: private, max-age=86400');
+                header('Content-Length: ' . filesize($resolved));
+                readfile($resolved);
+                exit;
+            }
+
             // Image Form?
             if ($request->index(1,'image'))
             {
                 if ($request->file('image'))
                 {
+                    self::requireCsrf($request, $response);
                     self::processImage($request->file('image'), $response);
                 }
 
@@ -79,6 +282,7 @@ class Transaction_Controller extends Core_Controller_Abstract
 
                 if ($request->post('text'))
                 {
+                    self::requireCsrf($request, $response);
                     $text = $request->post('text');
                 }
                 else
@@ -120,6 +324,7 @@ class Transaction_Controller extends Core_Controller_Abstract
                 // posted data? try to save
                 if ($request->post())
                 {
+                    self::requireCsrf($request, $response);
                     $body_data["duplicates"] = self::processForm($request, $response);
                 }
 
@@ -140,16 +345,16 @@ class Transaction_Controller extends Core_Controller_Abstract
                     }
                 }
 
-                // Merge in get data
+                // Merge in allowlisted GET data
                 if ($request->get())
                 {
-                    $body_data = array_merge($body_data, $_GET);
+                    $body_data = array_merge($body_data, self::filterFormInput($_GET));
                 }
 
-                // Merge in post data
+                // Merge in allowlisted POST data
                 if ($request->post())
                 {
-                    $body_data = array_merge($body_data, $_POST);
+                    $body_data = array_merge($body_data, self::filterFormInput($_POST));
 
                     // Keep custom amount - it's posted as amount_other
                     if (empty($_POST['amount']))
@@ -159,14 +364,16 @@ class Transaction_Controller extends Core_Controller_Abstract
                 }
 
                 // OCR if applicable
-                $image = empty($body_data['image']) ? false : $body_data['image'];
-                $file = empty($body_data['file']) ? false : $body_data['file'];
+                $image = empty($body_data['image']) ? false : self::sanitizeFilename((string) $body_data['image'], ['png', 'jpg', 'jpeg', 'gif']);
+                $file = empty($body_data['file']) ? false : self::sanitizeFilename((string) $body_data['file'], ['txt']);
+                $body_data['image'] = $image ? $image : '';
+                $body_data['file'] = $file ? $file : '';
 
-                $image_or_file = $image ? $image : $file;
-                $dir = $image ? self::DIR_UPLOAD : self::DIR_FILE;
+                $resolved_image = $image ? self::resolveSafePath($image, self::DIR_UPLOAD, ['png', 'jpg', 'jpeg', 'gif']) : false;
+                $resolved_file = $file ? self::resolveSafePath($file, self::DIR_FILE, ['txt']) : false;
 
                 // Warn in the form if the image file is missing
-                $body_data['image_missing'] = ($image and !is_file($dir . $image));
+                $body_data['image_missing'] = ($image and $resolved_image === false);
 
                 $body_data['amount_options'] = [];
                 if (!empty($body_data['amount']))
@@ -179,12 +386,12 @@ class Transaction_Controller extends Core_Controller_Abstract
 
 				$option_sort_callbacks = [];
 
-                if ($image_or_file)
+                if ($resolved_image || $resolved_file)
                 {
                     // Load from cache (ran on original image)
                     $ocr = new OCR_Model(
-                        $image ? ($dir . $image) : false,
-                        $file ? ($dir . $file) : false
+                        $resolved_image ? $resolved_image : false,
+                        $resolved_file ? $resolved_file : false
                     );
                     $ocr_text = join(EOL, $ocr->getText());
                     $body_data['ocr-text'] = $ocr_text;
@@ -449,11 +656,6 @@ class Transaction_Controller extends Core_Controller_Abstract
                 $body_data['today_datestamp'] = date('Y-m-d');
                 $body_data['yesterday_datestamp'] = date('Y-m-d', strtotime('yesterday'));
 
-                // Debug data behind the form
-                if (isset($_GET['debug_body_data'])){
-                    die("<pre>".print_r($body_data,true)."</pre>");
-                }
-
                 if (!isset($body_data["duplicates"]))
                 {
                     $body_data["duplicates"] = Transaction_Model::findDuplicates($body_data);
@@ -478,11 +680,16 @@ class Transaction_Controller extends Core_Controller_Abstract
 
             }
 
-            // Delete?
+            // Delete? (POST only with CSRF protection)
             if ($request->index(1,'delete'))
             {
+                if (!$request->is('post'))
+                {
+                    $response->fail('Method Not Allowed', '405');
+                }
+                self::requireCsrf($request, $response);
 
-                $id = $request->get('id');
+                $id = $request->post('id');
                 if ($id)
                 {
                     // Allow muliple
@@ -494,7 +701,7 @@ class Transaction_Controller extends Core_Controller_Abstract
                 }
 
                 // Back to index or close window
-                if ($request->get('app_window'))
+                if ($request->post('app_window'))
                 {
                     $response->close_window('Transaction Deleted');
                 }
@@ -525,7 +732,7 @@ class Transaction_Controller extends Core_Controller_Abstract
 
         $dir = self::DIR_UPLOAD;
         if (!is_dir($dir))
-            mkdir($dir);
+            mkdir($dir, 0750, true);
 
         $original_filepath = $dir . $image_filename;
 
@@ -770,14 +977,16 @@ class Transaction_Controller extends Core_Controller_Abstract
         }
         unset($data_to_save['ignore_duplicates']);
 
-        if (Transaction_Model::save($data_to_save))
+        $filtered_save_data = self::filterSaveData($data_to_save);
+
+        if (Transaction_Model::save($filtered_save_data))
         {
-            $id = empty($data_to_save['id']) ? Transaction_Model::lastInsertId() : $data_to_save['id'];
+            $id = empty($filtered_save_data['id']) ? Transaction_Model::lastInsertId() : $filtered_save_data['id'];
 
             // Update recurrance
             if ($repeat)
             {
-                $repeat['date_start'] = $data_to_save['date_occurred'];
+                $repeat['date_start'] = $filtered_save_data['date_occurred'] ?? '';
             }
             Transaction_Recurrance_Controller::save($id, $repeat, $update_children);
         }
@@ -820,4 +1029,7 @@ class Transaction_Controller extends Core_Controller_Abstract
         }
     }
 }
-Transaction_Controller::route();
+if (!defined('MCPI_SKIP_AUTOROUTE'))
+{
+    Transaction_Controller::route();
+}

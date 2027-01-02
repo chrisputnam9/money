@@ -10,7 +10,7 @@
             {{/image_missing}}
             {{^image_missing}}
                 <div class='window window--thumbnail img-thumbnail'>
-                    <img class='img-responsive center-block' src='/upload/transaction/{{image}}' alt='{{image}}'/>
+                    <img class='img-responsive center-block' src='/transaction/image-view?file={{image}}' alt='{{image}}'/>
                 </div>
             {{/image_missing}}
                 <small class='float--right js-show'><a href='#ocr-text' data-clicktoggle='#ocr-text'>View Raw OCR Text</a></small>

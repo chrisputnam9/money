@@ -1,5 +1,6 @@
 <form action="" method="post" enctype="multipart/form-data">
 
+    <input type='hidden' name='csrf_token' value='{{csrf_token}}'/>
     <input type='hidden' name='id' id='transaction_id' value='{{id}}'/>
 
 {{#app_window}}
@@ -147,11 +148,11 @@
             {{#id}}
                 <div class='col-xs-2 col-tight'>  
                     <p>
-                        <a href="/transaction/delete?id={{id}}{{#app_window}}&app_window=1{{/app_window}}" class="btn btn-danger btn-block" data-confirm="Are you sure you want to delete this item? {{#repeat.is_repeat_parent}}All recurrances will be deleted as well.{{/repeat.is_repeat_parent}}{{#repeat.is_repeat_child}}This recurrance may be re-created automatically based on the master transaction.{{/repeat.is_repeat_child}}">
+                        <button type="submit" form="delete-transaction-form" class="btn btn-danger btn-block" data-confirm="Are you sure you want to delete this item? {{#repeat.is_repeat_parent}}All recurrances will be deleted as well.{{/repeat.is_repeat_parent}}{{#repeat.is_repeat_child}}This recurrance may be re-created automatically based on the master transaction.{{/repeat.is_repeat_child}}">
                             <span class='hidden-xs hidden-sm'>Delete</span>
                             <span class='glyphicon glyphicon-trash'></span>
                             <small class='visible-xs visible-sm'>Delete</small>
-                        </a>
+                        </button>
                     </p>
                 </div><!-- /col -->
             {{/id}}
@@ -163,3 +164,11 @@
 </nav>
 
 </form>
+
+{{#id}}
+<form id="delete-transaction-form" action="/transaction/delete" method="post" style="display:none">
+    <input type="hidden" name="csrf_token" value="{{csrf_token}}"/>
+    <input type="hidden" name="id" value="{{id}}"/>
+    {{#app_window}}<input type="hidden" name="app_window" value="1"/>{{/app_window}}
+</form>
+{{/id}}
